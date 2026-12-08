@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Sổ Hán Ngữ</string>
+    <string name="nav_home">Trang chủ</string>
+    <string name="nav_decks">Từ vựng</string>
+    <string name="nav_lessons">Bài học</string>
+    <string name="nav_write">Luyện viết</string>
+    <string name="nav_review">Ôn tập</string>
+    <string name="cd_empty_scroll">Hình minh họa sổ thư pháp và bút lông</string>
+    <string name="cd_speak_chinese">Đọc phát âm tiếng Trung</string>
+    <string name="cd_settings">Cài đặt và sao lưu</string>
+    <string name="cd_toggle_theme">Chuyển chế độ Sáng hoặc Tối</string>
+    <string name="cd_practice_writing">Tập viết chữ Hán</string>
+    <string name="cd_back">Quay lại</string>
+    <string name="cd_add">Thêm mới</string>
+    <string name="cd_edit">Chỉnh sửa</string>
+    <string name="cd_delete">Xóa</string>
+    <string name="cd_move_up">Di chuyển lên</string>
+    <string name="cd_move_down">Di chuyển xuống</string>
+    <string name="cd_save_flashcard">Lưu làm Flashcard</string>
+</resources>

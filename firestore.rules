@@ -1,0 +1,284 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidAccentKey(key) {
+      return key is string && key in ['cinnabar', 'jade', 'ochre', 'indigo', 'plum'];
+    }
+
+    // --- Entity Schema Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return data.userId == userId &&
+        data.displayName is string && data.displayName.size() <= 100 &&
+        data.dailyGoal is int && data.dailyGoal >= 1 && data.dailyGoal <= 500 &&
+        data.ttsRate is number && data.ttsRate >= 0.5 && data.ttsRate <= 1.5 &&
+        data.autoSpeakOnFlip is bool &&
+        data.showPinyinOnFront is bool &&
+        data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 100000 &&
+        data.lastStudyDate is string && data.lastStudyDate.size() <= 20 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidVocabDeck(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.description is string && data.description.size() <= 300 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 40 &&
+        isValidAccentKey(data.accentKey) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFlashcard(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.deckId) &&
+        data.hanzi is string && data.hanzi.size() >= 1 && data.hanzi.size() <= 120 &&
+        data.pinyin is string && data.pinyin.size() <= 200 &&
+        data.meaning is string && data.meaning.size() >= 1 && data.meaning.size() <= 300 &&
+        data.exampleHanzi is string && data.exampleHanzi.size() <= 300 &&
+        data.exampleMeaning is string && data.exampleMeaning.size() <= 300 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.srsRepetitions is int && data.srsRepetitions >= 0 && data.srsRepetitions <= 10000 &&
+        data.srsIntervalDays is int && data.srsIntervalDays >= 0 && data.srsIntervalDays <= 36500 &&
+        data.srsEaseFactor is number && data.srsEaseFactor >= 1.3 && data.srsEaseFactor <= 5.0 &&
+        data.nextReviewAtMillis is int && data.nextReviewAtMillis >= 0 && data.nextReviewAtMillis <= 9000000000000 &&
+        (!('lastReviewedAt' in data) || data.lastReviewedAt == null || isValidTimestamp(data.lastReviewedAt)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTopicLesson(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 50 &&
+        data.level is string && data.level.size() >= 1 && data.level.size() <= 30 &&
+        data.summary is string && data.summary.size() <= 400 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLessonSentence(data, userId) {
+      return data.userId == userId &&
+        isValidId(data.lessonId) &&
+        data.orderIndex is int && data.orderIndex >= 0 && data.orderIndex <= 10000 &&
+        data.speaker is string && data.speaker.size() <= 40 &&
+        data.hanzi is string && data.hanzi.size() >= 1 && data.hanzi.size() <= 300 &&
+        data.pinyin is string && data.pinyin.size() <= 400 &&
+        data.meaning is string && data.meaning.size() >= 1 && data.meaning.size() <= 400 &&
+        data.note is string && data.note.size() <= 400 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'dailyGoal', 'ttsRate',
+          'autoSpeakOnFlip', 'showPinyinOnFront', 'streakDays',
+          'lastStudyDate', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'dailyGoal', 'ttsRate',
+          'autoSpeakOnFlip', 'showPinyinOnFront', 'streakDays',
+          'lastStudyDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action: Update preferences or profile
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'dailyGoal', 'ttsRate',
+            'autoSpeakOnFlip', 'showPinyinOnFront', 'updatedAt'
+          ]) ||
+          // Action: Record study streak
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'streakDays', 'lastStudyDate', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Vocabulary Decks
+      match /decks/{deckId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(deckId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(deckId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'description', 'category', 'accentKey', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'description', 'category', 'accentKey', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidVocabDeck(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(deckId) &&
+          isValidVocabDeck(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'description', 'category', 'accentKey', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(deckId);
+      }
+
+      // Flashcards
+      match /cards/{cardId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(cardId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(cardId) &&
+          incoming().keys().hasAll([
+            'userId', 'deckId', 'hanzi', 'pinyin', 'meaning',
+            'exampleHanzi', 'exampleMeaning', 'notes',
+            'srsRepetitions', 'srsIntervalDays', 'srsEaseFactor',
+            'nextReviewAtMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'deckId', 'hanzi', 'pinyin', 'meaning',
+            'exampleHanzi', 'exampleMeaning', 'notes',
+            'srsRepetitions', 'srsIntervalDays', 'srsEaseFactor',
+            'nextReviewAtMillis', 'lastReviewedAt', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidFlashcard(incoming(), userId) &&
+          existsAfter(/databases/$(database)/documents/users/$(userId)/decks/$(incoming().deckId));
+
+        allow update: if isOwner(userId) &&
+          isValidId(cardId) &&
+          isValidFlashcard(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action: Edit card details or move to another owned deck
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'deckId', 'hanzi', 'pinyin', 'meaning',
+                'exampleHanzi', 'exampleMeaning', 'notes', 'updatedAt'
+              ]) &&
+              existsAfter(/databases/$(database)/documents/users/$(userId)/decks/$(incoming().deckId))
+            ) ||
+            // Action: Record SRS review outcome
+            (
+              incoming().deckId == existing().deckId &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'srsRepetitions', 'srsIntervalDays', 'srsEaseFactor',
+                'nextReviewAtMillis', 'lastReviewedAt', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isOwner(userId) && isValidId(cardId);
+      }
+
+      // Topic Lessons
+      match /lessons/{lessonId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(lessonId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(lessonId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'topic', 'level', 'summary', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'topic', 'level', 'summary', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTopicLesson(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(lessonId) &&
+          isValidTopicLesson(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'topic', 'level', 'summary', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(lessonId);
+      }
+
+      // Lesson Sentences
+      match /sentences/{sentenceId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(sentenceId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(sentenceId) &&
+          incoming().keys().hasAll([
+            'userId', 'lessonId', 'orderIndex', 'speaker',
+            'hanzi', 'pinyin', 'meaning', 'note', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'lessonId', 'orderIndex', 'speaker',
+            'hanzi', 'pinyin', 'meaning', 'note', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidLessonSentence(incoming(), userId) &&
+          existsAfter(/databases/$(database)/documents/users/$(userId)/lessons/$(incoming().lessonId));
+
+        allow update: if isOwner(userId) &&
+          isValidId(sentenceId) &&
+          isValidLessonSentence(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().lessonId == existing().lessonId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            // Action: Edit sentence content
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'speaker', 'hanzi', 'pinyin', 'meaning', 'note', 'orderIndex', 'updatedAt'
+            ]) ||
+            // Action: Reorder sentence
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'orderIndex', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(sentenceId);
+      }
+    }
+  }
+}

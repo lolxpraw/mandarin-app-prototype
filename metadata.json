@@ -1,0 +1,6 @@
+{
+  "name": "Sổ Hán Ngữ",
+  "description": "Ứng dụng tự học tiếng Trung tùy biến với Flashcard SRS, bài học mẫu câu theo chủ đề, phát âm tiếng Trung tự động và đồng bộ đám mây qua tài khoản Google.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
